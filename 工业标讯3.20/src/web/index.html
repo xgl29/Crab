@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工业标讯工作台 V3.2.0 · 半自动轮动版</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo-mark">标</span>
+    <b>工业标讯工作台</b>
+    <span class="ver">V3.2.0 半自动</span>
+  </div>
+  <nav>
+    <button id="navDesk" class="selected">商机确认</button>
+    <button id="navJobs">轮动采集与站点</button>
+    <button id="navFiles">文件中心 <span id="filesBadge" class="badge blue" hidden>0</span></button>
+    <button id="navInterv">人工接管 <span id="intervBadge" class="badge" hidden>0</span></button>
+    <button id="navKeys">关键词设置</button>
+  </nav>
+  <span class="local">本地 x64 工作区</span>
+</header>
+
+<main>
+  <div id="msg" role="status" hidden></div>
+
+  <!-- 1. 商机确认（按关键词吻合度从高到低） -->
+  <section id="desk">
+    <div class="bar">
+      <h1>商机台账（按关键词吻合度降序）</h1>
+      <div class="actions">
+        <button id="batchDlBtn" class="tonal">批量下载选中附件</button>
+        <button id="purgeUnmatchedBtn" class="danger" hidden>清理候选 (<span id="unmatchedCount">0</span>)</button>
+        <button id="restoreHiddenBtn" class="small" hidden>恢复已隐藏</button>
+        <a id="download" class="btn-link" href="/export.csv">导出 CSV</a>
+        <button id="importBtn" class="primary">导入公告</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat-card"><span>全部公告</span><strong id="all">0</strong></div>
+      <div class="stat-card accent"><span>高吻合商机 (≥70%)</span><strong id="highMatch">0</strong></div>
+      <div class="stat-card"><span>命中业务主题</span><strong id="matched">0</strong></div>
+      <div class="stat-card"><span>已归档文件</span><strong id="filesTotal">0</strong></div>
+      <div class="stat-card"><span>待人工复核 / 接管</span><strong id="pending">0</strong></div>
+    </div>
+
+    <div class="tools">
+      <input type="search" id="query" placeholder="搜索公告标题、采购人、来源或项目编号..." aria-label="搜索">
+      <select id="sortOrder" aria-label="排序方式">
+        <option value="score">按吻合度从高到低</option>
+        <option value="time">按最新采集时间</option>
+      </select>
+      <select id="tag" aria-label="业务主题"><option value="">全部业务主题</option></select>
+      <select id="stage" aria-label="公告阶段">
+        <option value="">全部阶段</option>
+        <option>采购</option><option>计划</option><option>变更</option><option>候选</option><option>结果</option><option>终止</option>
+      </select>
+      <select id="review" aria-label="复核状态">
+        <option value="">全部复核状态</option>
+        <option>待复核</option><option>跟进</option><option>排除</option><option>已归档</option>
+      </select>
+      <select id="source" aria-label="来源"><option value="">全部来源</option></select>
+      <input type="date" id="deskFrom" title="发布起始日期">
+      <span class="muted">至</span>
+      <input type="date" id="deskTo" title="发布结束日期">
+      <button id="resetDeskFilter" class="small">重置</button>
+    </div>
+
+    <div class="paper">
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:34px"><input type="checkbox" id="checkAll"></th>
+              <th style="width:88px">吻合度</th>
+              <th>公告标题 / 命中关键词</th>
+              <th>业务主题</th>
+              <th>来源 / 发布日期</th>
+              <th>复核状态</th>
+              <th>快捷操作</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <div id="empty" hidden>
+        <h3>暂无符合当前筛选条件的商机</h3>
+        <p class="muted">可点击上方「重置」，加载离线示例，或前往「轮动采集与站点」启动半自动轮动抓取。</p>
+        <button id="demo" class="primary mt">加载六条示例</button>
+      </div>
+      <footer>
+        <span id="summary"></span>
+        <div class="actions"><button id="prev" class="small">上一页</button><button id="next" class="small">下一页</button></div>
+      </footer>
+    </div>
+  </section>
+
+  <!-- 2. 半自动轮动采集与站点管理 -->
+  <section id="jobs" hidden>
+    <div class="bar">
+      <h1>半自动轮动采集与站点管理</h1>
+      <div class="actions">
+        <button id="addPlatBtn">+ 新增站点</button>
+        <button id="refresh" class="tonal">刷新状态</button>
+      </div>
+    </div>
+
+    <!-- 顶部双卡：左=半自动轮动调度，右=10分钟有效率柱状图 -->
+    <div class="grid-2">
+      <div class="paper pad">
+        <div class="bar" style="margin-bottom:8px">
+          <h3 style="margin:0">半自动多站轮动采集（防网页防御）</h3>
+          <span id="rotStatusPill" class="pill gray">空闲</span>
+        </div>
+        <div class="actions mb">
+          <label>起始日期 <input type="date" id="crawlFrom"></label>
+          <label>结束日期 <input type="date" id="crawlTo"></label>
+          <label>单次每站上限 <input type="number" id="rotBatch" value="15" min="1" max="50" style="width:68px"> 条</label>
+          <label>每站页数 <input type="number" id="rotPages" value="2" min="1" max="10" style="width:58px"></label>
+          <label>轮动间隔 <input type="number" id="rotInterval" value="2" min="0" max="600" style="width:68px"> 秒</label>
+          <label>轮数 <input type="number" id="rotRounds" value="3" min="1" max="50" style="width:58px"></label>
+          <label>并发 <input type="number" id="rotWorkers" value="4" min="1" max="8" style="width:52px"></label>
+        </div>
+        <div class="actions">
+          <button id="startRotBtn" class="primary">启动半自动轮动</button>
+          <button id="stopRotBtn" class="danger" disabled>停止轮动</button>
+          <button id="saveCrawlRange" class="small">保存默认时间段</button>
+          <span class="meta" style="margin:0">生效主题：<span id="activeRulePills"></span></span>
+        </div>
+
+        <div class="progress-track"><div id="rotProgressBar" class="progress-bar" style="width:0%"></div></div>
+        <div class="bar" style="margin:0">
+          <span id="rotProgressText" class="muted">等待启动：程序将按单次小批量轮流抓取所有已启用站点</span>
+          <span id="rotStatsText" class="muted">新增 0 / 跳过 0 / 有效率 0%</span>
+        </div>
+        <div id="rotLog" class="log-box" hidden></div>
+
+        <div class="actions mt" style="border-top:1px solid #eef0f2;padding-top:10px">
+          <label class="toggle"><input type="checkbox" id="optOnlyMatched"><span>仅入库命中关键词公告</span></label>
+          <label class="toggle"><input type="checkbox" id="optFilterDiscoverJobs"><span>列表标题预筛</span></label>
+          <label class="toggle"><input type="checkbox" id="optStrictLifecycle"><span>过滤无关变更/结果</span></label>
+          <select id="optBrowserEngine" style="padding:4px 8px;font-size:12.5px">
+            <option value="auto">自动双引擎</option>
+            <option value="browser">浏览器渲染</option>
+            <option value="http">仅HTTP</option>
+          </select>
+          <span id="pwStatusBadge" class="pill gray">浏览器引擎检测中</span><button id="testBrowserBtn" class="small">验证浏览器启动</button>
+        </div>
+      </div>
+
+      <div class="paper pad">
+        <div class="bar" style="margin-bottom:6px">
+          <h3 style="margin:0">抓取有效率柱状图（每 10 分钟更新）</h3>
+          <div class="actions">
+            <span id="chartCountdown" class="muted">下次刷新 10:00</span>
+            <button id="refreshChartBtn" class="small">立即刷新</button>
+          </div>
+        </div>
+        <p class="muted" style="margin:0 0 8px">新增或更新公告数 ÷ 成功解析详情数。分母包含重复和详情筛除项。</p>
+        <div id="effChart" class="chart-wrap"></div>
+      </div>
+    </div>
+
+    <!-- 站点一键可采性全测试卡片 -->
+    <div class="paper pad mb">
+      <div class="bar" style="margin-bottom:6px">
+        <div>
+          <h3 style="margin:0">平台可采性探测</h3>
+          <p class="muted" style="margin:2px 0 0">实时抽验配置中的栏目和一条公开详情。根据结果在平台目录中选择要启用的站点。</p>
+        </div>
+        <div class="actions">
+          <button id="probeAllLiveBtn" class="primary">全量实时抽验</button>
+          <button id="probeAllBaseBtn" class="tonal">按内置基线一键分类</button>
+        </div>
+      </div>
+      <div class="progress-track"><div id="probeProgressBar" class="progress-bar green" style="width:0%"></div></div>
+      <div class="bar" style="margin:0">
+        <span id="probeProgressText" class="muted">尚未执行一键全测</span>
+        <span id="probeCountsPills"></span>
+      </div>
+    </div>
+
+    <h2>已启用轮动站点（<span id="enabledCount">0</span>）</h2>
+    <div id="cards" class="cards"></div>
+
+    <h2>全量 262 站点目录（支持按自动分类筛选与手动启停）</h2>
+    <div class="tools">
+      <input type="search" id="platQuery" placeholder="搜索平台名称、省市地区、原表ID或域名">
+      <select id="platCatFilter">
+        <option value="">全部实测分类</option>
+        <option value="1-可直接静态爬取">1-可直接静态爬取</option>
+        <option value="2-需浏览器动态渲染">2-需浏览器动态渲染</option>
+        <option value="3-需人工验证或登录">3-需人工验证或登录</option>
+        <option value="4-存在反爬屏障">4-存在反爬屏障</option>
+        <option value="5-超时或无法连接">5-超时或无法连接</option>
+      </select>
+      <select id="platGrade">
+        <option value="">全部原表分级</option>
+        <option value="A">A 正文可读</option>
+        <option value="B">B 部分可读</option>
+        <option value="C">C 人工或订阅</option>
+        <option value="D">D 纠错或合并</option>
+        <option value="E">E 待核验</option>
+      </select>
+      <select id="platEnabledFilter">
+        <option value="">全部启停状态</option>
+        <option value="1">仅看已启用</option>
+      </select>
+    </div>
+    <div class="paper scroll" style="max-height:420px">
+      <table>
+        <thead>
+          <tr>
+            <th>编号 / 分类</th>
+            <th>平台名称与地区</th>
+            <th>引擎 / 探测结果</th>
+            <th>入口与替代渠道</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="platRows"></tbody>
+      </table>
+    </div>
+
+    <h2>近期单次运行记录</h2>
+    <div class="paper scroll">
+      <table>
+        <thead><tr><th>开始时间 / 来源</th><th>状态</th><th>发现 / 新增 / 更新 / 跳过</th><th>结果说明</th></tr></thead>
+        <tbody id="runs"></tbody>
+      </table>
+    </div>
+    <h2>待补采详情</h2>
+    <div class="paper" id="failures"></div>
+  </section>
+
+  <!-- 3. 文件中心 -->
+  <section id="filesTab" hidden>
+    <div class="bar">
+      <h1>招投标文件中心（自定义目录落盘 & 双层防重复）</h1>
+      <div class="actions">
+        <button id="openFilesDirBtn" class="primary">打开本地文件夹</button>
+        <button id="refreshFilesBtn">刷新</button>
+      </div>
+    </div>
+    <div class="paper pad mb">
+      <div class="field" style="margin-top:0">
+        <label>自定义本地文件保存目录（例如 <code>D:\招投标文件</code>，所有下载与上传附件自动按项目归档）</label>
+        <div class="actions">
+          <input type="text" id="filesDirInput" style="flex:1;min-width:280px" placeholder="D:\招投标文件">
+          <button id="saveFilesDirBtn" class="primary">保存目录</button>
+        </div>
+      </div>
+      <label class="toggle mt">
+        <input type="checkbox" id="optAutoDownload">
+        <span>采集公告时自动下载公开附件到本地目录（URL + SHA-256 指纹双层去重）</span>
+      </label>
+    </div>
+    <div class="tools"><input type="search" id="fileQuery" placeholder="搜索文件名、项目编号、公告标题或本地路径"></div>
+    <div class="paper scroll">
+      <table>
+        <thead><tr><th>文件名 / 指纹</th><th>所属公告 / 项目编号</th><th>本地保存路径</th><th>大小 / 时间</th><th>操作</th></tr></thead>
+        <tbody id="fileRows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. 人工接管 -->
+  <section id="interv" hidden>
+    <div class="bar">
+      <h1>人工接管中心（验证与登录跳转）</h1>
+      <div class="actions">
+        <button id="simIntervBtn" class="tonal">模拟触发验证拦截（演示）</button>
+        <button id="refreshInterv">刷新</button>
+      </div>
+    </div>
+    <div class="paper pad mb">
+      <label class="toggle">
+        <input type="checkbox" id="optAutoOpen">
+        <span>遇到验证码、登录墙或 HTTP 401/403 时，自动调用本机默认浏览器打开目标页</span>
+      </label>
+    </div>
+    <div id="intervList" class="stack"></div>
+  </section>
+
+  <!-- 5. 关键词设置 -->
+  <section id="keys" hidden>
+    <div class="bar">
+      <h1>业务关键词设置</h1>
+      <div class="actions">
+        <button id="reanalyzeBtn" class="primary">按当前关键词重算全部历史公告与吻合度</button>
+        <button id="addRuleBtn" class="tonal">+ 新增业务主题</button>
+        <button id="resetRulesBtn">恢复默认四类规则</button>
+      </div>
+    </div>
+    <div class="paper pad mb">
+      <label class="toggle">
+        <input type="checkbox" id="optFilterDiscover">
+        <span>列表发现阶段按关键词预筛标题（开启后不抓取无关详情页）</span>
+      </label>
+    </div>
+    <div id="ruleList" class="stack"></div>
+
+    <h2>实时关键词吻合度测试</h2>
+    <div class="paper pad">
+      <textarea id="testText" rows="3" placeholder="粘贴一段公告标题或正文，立即测试命中的主题、关键词与吻合度评分（0~100）..."></textarea>
+      <div class="actions"><button id="runTestBtn" class="primary">测试匹配与打分</button></div>
+      <div id="testResult" class="mt"></div>
+    </div>
+  </section>
+</main>
+
+<dialog id="modal">
+  <div class="dialogbar">
+    <h2 id="modalTitle"></h2>
+    <button id="close" aria-label="关闭">关闭</button>
+  </div>
+  <div id="content"></div>
+</dialog>
+</body>
+</html>
